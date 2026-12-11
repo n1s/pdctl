@@ -1,0 +1,7 @@
+# build output
+pdctl
+pdctl-*
+*.exe
+
+# local artifacts
+*.mbn
