@@ -1,0 +1,6 @@
+id=pdctl
+name=pdctl
+version=v0.1.8
+versionCode=108
+author=n1s
+description=Fixes VoLTE and IMS on LineageOS and other custom ROMs. Switches the modem to a VoLTE-capable profile and keeps the carrier config applied at boot. Tap Action for status.
