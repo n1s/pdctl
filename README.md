@@ -44,7 +44,31 @@ VoLTE needs two independent gates open:
 `pdctl` covers gate 1. Gate 2 is a carrier-config override, run once from a
 root shell — see [Closing gate 2](#closing-gate-2--carrier-config) below.
 
-## Quick start
+## Install as a module (recommended)
+
+The simplest route is the **Magisk / KernelSU module** published with every
+release — `pdctl-magisk-ksu-vX.Y.Z.zip` on the
+[releases page](https://github.com/n1s/pdctl/releases).
+
+Download the zip straight to your phone, then install it:
+
+- **Magisk app** → Modules → *Install from storage* → pick the zip
+- **KernelSU app** → Modules → install button → pick the zip
+- or tap the zip in your file manager and choose Magisk / KernelSU to open it
+
+No computer or cable needed.
+
+The module records your carrier-config values before changing anything, so
+`restore` — or uninstalling — puts them back.
+
+Module commands (run in a terminal app on the phone):
+```bash
+su -c 'sh /data/adb/modules/pdctl/ctl.sh status'      # what is set right now
+su -c 'sh /data/adb/modules/pdctl/ctl.sh carrier on'  # keep the config applied
+su -c 'sh /data/adb/modules/pdctl/ctl.sh restore'     # back to the original values
+```
+
+## Manual install
 
 ```bash
 ./build.sh
@@ -167,7 +191,9 @@ to `true` is what completed the chain: IMS PDN up, SIP registered on LTE.
 ## Supported hardware
 
 Verified on **OnePlus 9 Pro `LE2123` (EU)**, Qualcomm **SM8350** / Snapdragon
-888, LineageOS 24.0 (Android 16). Result: `mVopsSupport` 3 → 2, IMS PDN
+888, LineageOS 24.0 (Android 16). The whole OnePlus 9 Pro family shares that
+platform — `LE2120`, `LE2121`, `LE2123`, `LE2125`, `LE2127` — so the same
+procedure applies to all of them. Result: `mVopsSupport` 3 → 2, IMS PDN
 `rmnet_data3` up, IMS registered on LTE.
 
 The same procedure is reported working on the **OnePlus 8** (**SM8250** /
