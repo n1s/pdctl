@@ -72,6 +72,38 @@ adb reboot
 fallback, no VoLTE. `7F4C4593…E8D0` is `Proximus_VoLTE`, the example profile
 used for testing; pick whichever VoLTE profile exists on your device.
 
+## Verify it worked
+
+Place a call from another phone and watch the phone during it.
+
+**The blunt test — does coverage drop?** If the status bar falls back to
+3G/H+ when the call connects, or mobile data dies mid-call, you are still on
+CSFB and VoLTE is not active. If it stays on LTE/5G and data keeps flowing,
+VoLTE is working.
+
+**The precise test — IMS status.**
+
+1. Dial `*#*#4636#*#*` to open the testing menu
+2. **Phone information**
+3. Scroll to **IMS Service Status**
+
+If your dialer blocks `*#*#4636#*#*`, the same screen opens from a shell:
+
+```bash
+adb shell am start -n 'com.android.settings/.Settings$TestingSettingsActivity'
+```
+
+Expect `IMS Registration: Registered`, a populated `IMS Provider`, and VoLTE
+shown as available. If it says `Not registered`, or IMS is absent entirely,
+the modem or the carrier config is still not lined up.
+
+**From a shell**, the network's view:
+
+```bash
+adb shell dumpsys telephony.registry | grep -oE "mVopsSupport = [0-9]"
+# 2 = SUPPORTED (good), 3 = NOT_SUPPORTED (still CSFB)
+```
+
 ## Commands
 
 | Command | Effect |
