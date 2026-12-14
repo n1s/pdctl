@@ -3,7 +3,10 @@ pdctl
 pdctl-*
 *.exe
 
-# module build artefacts (assembled by make-module.sh into dist/)
+# module build artefacts (assembled by make-module.sh into build/)
+build/
+
+# goreleaser output
 dist/
 
 # local test material

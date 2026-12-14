@@ -10,8 +10,8 @@ VER=${1:-$(sed -n 's/^version=//p' module/module.prop)}
 CODE=${2:-$(sed -n 's/^versionCode=//p' module/module.prop)}
 [ -n "$VER" ] || { echo "no version given and module.prop has none" >&2; exit 1; }
 
-STAGE=dist/stage
-OUT=dist/pdctl-magisk-ksu-$VER.zip
+STAGE=build/stage
+OUT=build/pdctl-magisk-ksu-$VER.zip
 rm -rf "$STAGE" "$OUT"
 mkdir -p "$STAGE/bin" "$STAGE/system/bin"
 
