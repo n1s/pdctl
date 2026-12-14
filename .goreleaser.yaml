@@ -1,0 +1,65 @@
+version: 2
+
+project_name: pdctl
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: pdctl
+    main: .
+    binary: pdctl
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - arm64
+      - amd64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: pdctl
+    formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - README.md
+      - LICENSE
+      - NOTICE
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]]+\))??!?:.+$'
+      order: 0
+    - title: Bug fixes
+      regexp: '^.*?fix(\([[:word:]]+\))??!?:.+$'
+      order: 1
+    - title: Other changes
+      order: 999
+  filters:
+    exclude:
+      - '^docs:'
+      - '^build:'
+      - '^chore:'
+      - '^style:'
+      - '^test:'
+      - '^ci:'
+
+release:
+  prerelease: auto
+  name_template: "{{ .Tag }}"
+  footer: |
+    **Full changelog**: https://github.com/n1s/pdctl/commits/{{ .Tag }}
+
+    Linux only (`AF_QIPCRTR`). Built for `linux/arm64` (Android, run under `su`)
+    and `linux/amd64` (desktop testing against a host QRTR bus).
