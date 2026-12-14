@@ -187,7 +187,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o pdctl_amd64 .
 ```
 
 Releases are built by GitHub Actions from `v*` tags; see
-[`.goreleaser.yaml`](.goreleaser.yaml).
+[`.goreleaser.yaml`](.goreleaser.yaml). Each release publishes the binaries,
+checksums and the module package, and refreshes `update.json` so the Magisk and
+KernelSU apps can offer the update.
 
 ## Credits
 
