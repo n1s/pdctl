@@ -62,3 +62,14 @@ jobs:
             git commit -m "chore: update module manifest for ${GITHUB_REF_NAME}"
             git push origin HEAD:master
           fi
+
+      - name: Checksum the module package
+        run: |
+          # GoReleaser only hashes the artefacts it builds; the module zip is an
+          # extra file, and it is the one people flash. Add it to the same file.
+          cd build && sha256sum pdctl-magisk-ksu-*.zip > /tmp/module.sha
+          cd ..
+          cat /tmp/module.sha >> dist/checksums.txt
+          sort -k2 dist/checksums.txt -o dist/checksums.txt
+          cat dist/checksums.txt
+          gh release upload "${GITHUB_REF_NAME}" dist/checksums.txt --clobber
