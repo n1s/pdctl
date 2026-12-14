@@ -227,13 +227,18 @@ func cmdLoad(path string) int {
 	return 0
 }
 
+// version is stamped at build time by GoReleaser (-X main.version=...).
+var version = "dev"
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: pdctl <nodes|probe|list|sel|activate|delete|load>")
+		fmt.Fprintln(os.Stderr, "usage: pdctl <nodes|probe|list|sel|activate|delete|load|version>")
 		os.Exit(1)
 	}
 	var rc int
 	switch os.Args[1] {
+	case "version", "--version", "-v":
+		fmt.Printf("pdctl %s\n", version)
 	case "nodes":
 		rc = cmdNodes()
 	case "probe":
