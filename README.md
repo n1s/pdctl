@@ -1,125 +1,161 @@
-# pdctl — on-device PDC over QRTR
+# pdctl — on-device modem PDC control over QRTR
 
-Static aarch64 binary that reads the modem's PDC (Persistent Device
-Configuration) store from the phone itself. No laptop, no diag cable, no
-qmi-proxy, no libqmi.
+Reads and writes the modem's Persistent Device Configuration (PDC) store from
+the phone itself. No laptop, no diag cable, no QPST, no `qmi-proxy`, no libqmi.
 
-    GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags "-s -w"
+It exists to fix one thing: **VoLTE / IMS on Qualcomm phones running
+LineageOS.**
 
-Run on device:
+## The problem it solves
 
-    adb push pdctl /data/local/tmp/pdctl && adb shell chmod 755 /data/local/tmp/pdctl
-    adb shell su -c /data/local/tmp/pdctl list
+OxygenOS has a way in: **EngineerMode** and **LogKit**, reached with `*#804#`.
+Neither is part of the ROM image — they circulate as separate APKs that you
+sideload, they are built against OOS framework bits, and they do not work on
+LineageOS. So on a custom ROM there has been no way to switch the modem profile
+without a Windows PC and Qualcomm's QPST.
 
-## Use case: VoLTE / IMS on LineageOS
+`pdctl` replaces that route with a command-line tool that runs on the phone.
 
-On Qualcomm phones running LineageOS (or any AOSP-based ROM), VoLTE frequently
-never comes up — even when the carrier supports it and has provisioned the
-line. The usual cause is that the modem is running a generic, VoLTE-disabled
-MCFG profile. The modem then advertises no IMS voice in the attach request,
-the network answers "VoPS not supported", and every call falls back to
-2G/3G with data dropping mid-call.
+## When this helps
 
-`pdctl` provides the two things a ROM otherwise gives you no way to do:
+- **A phone used outside the market it was sold for** — imported, relocated or
+  on a long stay — where the modem firmware has no MCFG profile for the local
+  carrier, so it falls back to a generic profile with VoLTE disabled.
+- **Carriers the OEM never certified**: MVNOs, regional operators, anything
+  absent from the ~170 operator profiles baked into the firmware.
+- **Any case where the carrier does support VoLTE and has provisioned the
+  line**, but the modem still answers `VoPS not supported`.
 
-1. read what the modem actually has loaded and active (`list`, `sel`)
-2. switch it to a VoLTE-capable profile (`activate`), or upload one (`load`)
+The symptom is always the same: calls drop to 2G/3G, data dies mid-call, and
+`mVopsSupport` sits at `3` (NOT_SUPPORTED) no matter what the framework is
+told.
 
-On a OnePlus 9 Pro running LineageOS 24, this moved `mVopsSupport` from
-`3` (NOT_SUPPORTED) to `2` (SUPPORTED), brought up the IMS PDN
-(`rmnet_data3`) and registered IMS on LTE — with no PC, no diag cable and
-no QPST.
+## Why calls fall back to 3G
 
-Note that the modem half is only one of two gates. The framework must also
-permit VoLTE for the carrier, via carrier config keys such as
-`carrier_volte_available_bool` and `enhanced_4g_lte_on_by_default_bool`.
-`pdctl` does not touch those.
+VoLTE needs two independent gates open:
+
+1. **Modem** — the active MCFG profile must advertise IMS voice. On a generic
+   profile the modem tells the network it has no IMS voice, the network
+   answers `VoPS not supported`, and every call falls back to 2G/3G with data
+   dropping mid-call.
+2. **Framework** — the carrier config must allow VoLTE
+   (`carrier_volte_available_bool`, `enhanced_4g_lte_on_by_default_bool`).
+
+`pdctl` covers gate 1. Gate 2 is a carrier-config override, run once from a
+root shell — see [Closing gate 2](#closing-gate-2--carrier-config) below.
+
+## Quick start
+
+```bash
+./build.sh
+adb push pdctl /data/local/tmp/pdctl
+adb shell chmod 755 /data/local/tmp/pdctl
+
+# 1. what is loaded, and what is active?
+adb shell su -c '/data/local/tmp/pdctl list'
+adb shell su -c '/data/local/tmp/pdctl sel'
+
+# 2. activate a VoLTE-capable profile (any id from the list), then reboot
+adb shell su -c '/data/local/tmp/pdctl activate 7F4C45933B05956A51F792B7233D7579DFFEE8D0'
+adb reboot
+```
+
+Config ids are the SHA-1 of the MBN file, so they are stable and comparable
+across devices. To go back:
+
+```bash
+adb shell su -c '/data/local/tmp/pdctl activate ACC3DB7833403618F2D9221F043A3F516E0FD3B1'
+adb reboot
+```
+
+`ACC3DB78…3C51` is the generic `Common-Commercial` profile — the stock
+fallback, no VoLTE. `7F4C4593…E8D0` is `Proximus_VoLTE`, the example profile
+used for testing; pick whichever VoLTE profile exists on your device.
 
 ## Commands
 
-    nodes               enumerate QRTR services, mark the PDC service
-    probe               raw QRTR self-test: socket state, lookup, packet dump
-    list                list software configs in the PDC store      (read-only)
-    sel                 print the active software config id         (read-only)
-    activate <id>       set selected + activate (two QMI messages)  (write)
-    delete <id>         remove a config from the store              (write)
-    load <file.mbn>     chunked MBN upload, id = SHA-1 of the file  (write)
+| Command | Effect |
+|---|---|
+| `list` | list software configs in the PDC store (read-only) |
+| `sel` | print the active software config id (read-only) |
+| `nodes` | enumerate QRTR services, marking PDC (read-only) |
+| `probe` | raw QRTR self-test with packet dump (read-only) |
+| `activate <id>` | select and activate a config (write, reboot to apply) |
+| `delete <id>` | remove a config from the store (write) |
+| `load <file.mbn>` | chunked MBN upload, id = SHA-1 of the file (write) |
+| `version` | print the build version |
 
-## Store behaviour (measured, important)
+## The store holds 25 configs
 
-- The store holds exactly **25** software configs. Loading a 26th evicts one
-  (least recently used).
-- After a delete frees a slot, the modem **repopulates it from firmware**, and
-  not necessarily with the config you removed. Deleting a firmware-backed
-  config is therefore effectively a no-op, while deleting one *you* loaded
-  works and its slot gets refilled with some firmware profile.
-- Practical consequence: to swap a profile, `delete` then `load` in one
-  sequence, and re-check the set afterwards. Never assume a delete shrank it.
-- Verify with: list, sort the ids, and diff against a saved baseline.
+Loading a 26th evicts one, and a deleted slot is repopulated from firmware —
+not necessarily with what you removed. To swap a profile, `delete` then `load`
+in one sequence and re-check. Details in [PROTOCOL.md](PROTOCOL.md).
 
-## Protocol notes (verified against libqmi 1.38 + libqrtr-glib 1.2.2)
+## Closing gate 2 — carrier config
 
-- Transport: AF_QIPCRTR (42), SOCK_DGRAM. sockaddr_qrtr = {u16 family, u32 node, u32 port}.
-- The local node id is 1 and the modem is node 0 — do not assume.
-- Lookups must be sent to QRTR_NODE_BCAST (0xffffffff), port QRTR_PORT_CTRL
-  (0xfffffffe), with a 20-byte control packet whose cmd = 10 (NEW_LOOKUP).
-  Sending to node 0 silently returns nothing.
-- QMI over QRTR carries the RAW QMI message: 7-byte header
-  {u8 type, u16 txn, u16 msgid, u16 len} + TLVs. There is no QMUX header.
-- There is NO control-service CID allocation. libqmi's allocate_client() is
-  purely local bookkeeping; the modem identifies the client by the source
-  QRTR port. Sending a real ALLOCATE_CID gets result=1 error=1 (malformed).
-- PDC returns bulk payloads as an INDICATION that follows the request ack.
-  The ack carries status only; the data is in type=0x04, same msg id.
-- Config Type TLV differs per message: List Configs uses 0x11 (u32),
-  Get Selected Config uses the common 0x01 (u32).
-- Indication Result is TLV 0x10; some indications omit it entirely, which
-  means success.
-- Array TLVs are prefixed with a guint8 element/byte count.
+The modem half alone is not always enough. When the carrier has no entry in
+the framework's carrier-config table, every key falls back to the AOSP default,
+which is deliberately pessimistic. On a rooted LineageOS build:
 
-## PDC message ids
+```bash
+adb root
 
-    0x00 Reset   0x20 Register   0x22 GetSelected   0x24 ListConfigs
-    0x25 Delete  0x26 LoadConfig 0x27 Activate      0x28 Deactivate
+# allow VoLTE for this subscription (slot 0)
+adb shell cmd phone cc set-value -s 0 -p carrier_volte_available_bool true
+adb shell cmd phone cc set-value -s 0 -p carrier_volte_provisioned_bool true
+adb shell cmd phone cc set-value -s 0 -p carrier_volte_provisioning_required_bool false
 
-LoadConfig input TLV 0x01 = Config Type(u32) + Id(u8-len + bytes) +
-TotalSize(u32) + Chunk(u16-len + bytes); progress arrives as an indication
-with Received / RemainingSize / FrameReset.
+# these two are what actually unblocked IMS on our device
+adb shell cmd phone cc set-value -s 0 -p enhanced_4g_lte_on_by_default_bool true
+adb shell cmd phone cc set-value -s 0 -p hide_enhanced_4g_lte_bool false
 
-## Rollback target
+# verify
+adb shell cmd phone cc get-value -s 0 enhanced_4g_lte_on_by_default_bool
+adb reboot
+```
 
-The stock config is:
+`-s 0` is the SIM slot, `-p` makes the override persistent (survives reboots,
+not a factory reset). Use `-s 1` for a second SIM; there is one set of overrides
+per slot.
 
-    Common-Commercial  ACC3DB7833403618F2D9221F043A3F516E0FD3B1
+`enhanced_4g_lte_on_by_default_bool` is the fallback that
+`com.android.ims.ImsManager.isEnhanced4gLteModeSettingEnabledByUser()` reads
+when the per-subscription `volte_vt_enabled` property is unset:
 
-## Verified on device (2026-12-11)
+```java
+int s = getIntegerSubscriptionProperty(subId, "volte_vt_enabled", -1);
+if (s != -1) return s == 1;
+return getBooleanCarrierConfig("enhanced_4g_lte_on_by_default_bool");
+```
 
-    nodes/list/sel        match the laptop qmicli output exactly
-    activate              idempotent re-activation, active unchanged
-    load                  W_One 46780B, 46 chunks, remaining=0, appeared
-    delete                W_One removed, slot refilled by firmware
-    round trip            delete SPUSU + load Coopvoce -> set identical to baseline
+With that key `false`, the framework told the modem `VOICE_OVERLTE_ENABLED = 0`
+and never retried, so IMS never started even after VoPS was granted. Setting it
+to `true` is what completed the chain: IMS PDN up, SIP registered on LTE.
 
-## Activation timing (measured)
+## Supported hardware
 
-`activate` returns as soon as the modem accepts Set Selected + Activate, but the
-new config only takes effect at the next modem start. Reading `sel` immediately
-afterwards still reports the OLD active id — do not treat that as failure.
-Reboot, then verify.
+Verified on **OnePlus 9 Pro `LE2123` (EU)**, Qualcomm **SM8350** / Snapdragon
+888, LineageOS 24.0 (Android 16). Result: `mVopsSupport` 3 → 2, IMS PDN
+`rmnet_data3` up, IMS registered on LTE.
 
-Full cycle measured 2026-12-11, Proximus_VoLTE <-> Common-Commercial:
+The same procedure is reported working on the **OnePlus 8** (**SM8250** /
+Snapdragon 865) via QPST/`qmicli`, so expect `pdctl` to work on that generation
+too. In practice this covers Qualcomm platforms that expose the PDC service
+over QRTR — the SM8250 and SM8350 families (OnePlus 8/8 Pro/8T, 9/9 Pro/9R/9RT)
+and most recent Qualcomm SoCs.
 
-    Common-Commercial (rollback)   VoPS=3  imsReg=-1  volte=false  no IMS PDN
-    Proximus_VoLTE   (restored)    VoPS=2  imsReg=0   volte=true   rmnet_data3 up
+Not expected to work where QMI is only reachable over a USB composition with
+no QRTR bus, or on non-Qualcomm modems.
 
-Both directions reproducible with two commands and a reboot. Store set
-unchanged (25) across the cycle.
+## Build
 
-## Chunk size
+```bash
+./build.sh                      # linux/arm64, static, runs on Android
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o pdctl_amd64 .
+```
 
-The Chunk array inside Load Config uses a **guint16** size prefix (a 1024-byte
-chunk cannot fit a single length byte). The Id array uses guint8. Getting this
-backwards yields result=1 error=1 (malformed).
+Releases are built by GitHub Actions from `v*` tags; see
+[`.goreleaser.yaml`](.goreleaser.yaml).
 
 ## Credits
 
@@ -129,7 +165,8 @@ on LineageOS — the finding that the running modem uses its PDC store, not the
 
 - [[GUIDE] Enable carrier VoLTE by loading a bundled MCFG via QMI PDC (docomo on OnePlus 8 example)](https://xdaforums.com/t/guide-enable-carrier-volte-by-loading-a-bundled-mcfg-via-qmi-pdc-docomo-on-oneplus-8-example.4809054/)
 
-Protocol details were cross-checked against libqmi and libqrtr-glib.
+Protocol details were cross-checked against libqmi and libqrtr-glib; see
+[PROTOCOL.md](PROTOCOL.md).
 
 ## License
 
@@ -137,10 +174,9 @@ MIT — see `LICENSE`. The `NOTICE` file carries the BSD-3-Clause notice for
 `golang.org/x/sys`, which is statically linked into the binary; reproduce it
 alongside any binary distribution.
 
-Protocol details were verified against libqmi (LGPL-2.1+) and libqrtr-glib
-(LGPL-2.1+). No code from either is included, linked, or vendored — only
-numeric constants and wire layouts were reimplemented, which is why their
-copyleft does not apply here.
+No code from libqmi or libqrtr-glib (both LGPL-2.1+) is included, linked or
+vendored — only numeric constants and wire layouts were reimplemented, which
+is why their copyleft does not apply here.
 
 ## Disclaimer
 
