@@ -1,4 +1,4 @@
-module pdctl
+module github.com/n1s/pdctl
 
 go 1.21
 
