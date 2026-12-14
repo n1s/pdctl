@@ -11,6 +11,30 @@ Run on device:
     adb push pdctl /data/local/tmp/pdctl && adb shell chmod 755 /data/local/tmp/pdctl
     adb shell su -c /data/local/tmp/pdctl list
 
+## Use case: VoLTE / IMS on LineageOS
+
+On Qualcomm phones running LineageOS (or any AOSP-based ROM), VoLTE frequently
+never comes up — even when the carrier supports it and has provisioned the
+line. The usual cause is that the modem is running a generic, VoLTE-disabled
+MCFG profile. The modem then advertises no IMS voice in the attach request,
+the network answers "VoPS not supported", and every call falls back to
+2G/3G with data dropping mid-call.
+
+`pdctl` provides the two things a ROM otherwise gives you no way to do:
+
+1. read what the modem actually has loaded and active (`list`, `sel`)
+2. switch it to a VoLTE-capable profile (`activate`), or upload one (`load`)
+
+On a OnePlus 9 Pro running LineageOS 24, this moved `mVopsSupport` from
+`3` (NOT_SUPPORTED) to `2` (SUPPORTED), brought up the IMS PDN
+(`rmnet_data3`) and registered IMS on LTE — with no PC, no diag cable and
+no QPST.
+
+Note that the modem half is only one of two gates. The framework must also
+permit VoLTE for the carrier, via carrier config keys such as
+`carrier_volte_available_bool` and `enhanced_4g_lte_on_by_default_bool`.
+`pdctl` does not touch those.
+
 ## Commands
 
     nodes               enumerate QRTR services, mark the PDC service
@@ -96,6 +120,16 @@ unchanged (25) across the cycle.
 The Chunk array inside Load Config uses a **guint16** size prefix (a 1024-byte
 chunk cannot fit a single length byte). The Id array uses guint8. Getting this
 backwards yields result=1 error=1 (malformed).
+
+## Credits
+
+Inspired by the XDA guide that established the PDC-store diagnosis for VoLTE
+on LineageOS — the finding that the running modem uses its PDC store, not the
+`mcfg_sw.mbn` files on the firmware partition:
+
+- [[GUIDE] Enable carrier VoLTE by loading a bundled MCFG via QMI PDC (docomo on OnePlus 8 example)](https://xdaforums.com/t/guide-enable-carrier-volte-by-loading-a-bundled-mcfg-via-qmi-pdc-docomo-on-oneplus-8-example.4809054/)
+
+Protocol details were cross-checked against libqmi and libqrtr-glib.
 
 ## License
 
