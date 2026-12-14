@@ -3,10 +3,8 @@ pdctl
 pdctl-*
 *.exe
 
-# module build artefacts (rebuilt by make-module.sh)
+# module build artefacts (assembled by make-module.sh into dist/)
 dist/
-module/bin/
-module/system/bin/
 
 # local test material
 *.mbn
