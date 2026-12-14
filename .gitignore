@@ -1,6 +1,6 @@
-# build output
-pdctl
-pdctl-*
+# build output (root only — module/ ships scripts, not binaries)
+/pdctl
+/pdctl-*
 *.exe
 
 # module build artefacts (assembled by make-module.sh into build/)
