@@ -22,6 +22,17 @@ jobs:
         with:
           go-version: stable
 
+      - name: Build module package
+        run: |
+          # take the version from the tag so the module matches the release
+          v="${GITHUB_REF_NAME#v}"
+          IFS=. read -r major minor patch <<< "$v"
+          code=$((major * 10000 + minor * 100 + patch))
+          sed -i "s|^version=.*|version=${GITHUB_REF_NAME}|" module/module.prop
+          sed -i "s|^versionCode=.*|versionCode=${code}|" module/module.prop
+          ./make-module.sh "$GITHUB_REF_NAME"
+          unzip -l dist/pdctl-magisk-ksu-*.zip | tail -4
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:

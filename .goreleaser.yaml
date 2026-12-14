@@ -58,6 +58,9 @@ changelog:
 release:
   prerelease: auto
   name_template: "{{ .Tag }}"
+  extra_files:
+    # module package assembled by the workflow before this runs
+    - glob: dist/pdctl-magisk-ksu-*.zip
   footer: |
     **Full changelog**: https://github.com/n1s/pdctl/commits/{{ .Tag }}
 
